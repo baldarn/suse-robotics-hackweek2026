@@ -9,7 +9,10 @@ dependencies = ["pyyaml"]
 [project.optional-dependencies]
 # LeRobot is pinned: CLI flags change between versions and docs/runbook.md
 # records the commands verified against this exact version.
-robot = ["lerobot[feetech,async]==0.4.4"]
+# robot: every node with the arm or cameras (teleop, record, rollout as remote-inference client)
+# train: the GPU desktop (training + lerobot-policy-server)
+robot = ["lerobot[feetech,core-scripts,remote]==0.7.0"]
+train = ["lerobot[feetech,core-scripts,training,remote]==0.7.0"]
 
 [build-system]
 requires = ["uv_build>=0.9,<0.14"]

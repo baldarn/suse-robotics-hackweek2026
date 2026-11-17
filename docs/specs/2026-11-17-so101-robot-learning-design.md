@@ -91,9 +91,12 @@ Un minimo di infrastruttura (K3s, Fleet, Grafana) è incluso **solo se costa poc
 - Tempo per il robot in preparazione (17–29 nov): confermato disponibile → il calendario resta com'è.
 
 ### 3. Inferenza
-- **Inferenza asincrona LeRobot**: policy server sul desktop (GPU), robot client sul Pi.
-  Il client invia osservazioni (camere + stato giunti), riceve chunk di azioni.
-- Il client specifica quale policy caricare → cambiare policy = cambiare configurazione del client.
+- **Inferenza remota LeRobot 0.7.0**: `lerobot-policy-server` sul desktop, `lerobot-rollout --inference.type=remote` sul Pi
+  (trasporto Zenoh). Il client invia osservazioni (camere + stato giunti), riceve chunk di azioni.
+- Ogni server è fissato su **un** modello all'avvio: un server per compito (porta propria), cambiare versione di
+  policy = riavviare quel server. ACT gira bene anche su CPU (~0,2 s per chunk da 100 azioni), quindi i server
+  possono stare in K3s senza GPU e seguire il catalogo via Fleet. *(Aggiornato il 17/11: in 0.7.0 l'API
+  `async_inference`, in cui era il client a scegliere la policy, non esiste più; dettagli in `docs/runbook.md`.)*
 - **Fallback** se la catena Pi↔desktop dà problemi (latenza, banda camere, driver): follower e camere
   collegati direttamente al desktop. La demo del robot autonomo ha priorità sull'architettura.
 

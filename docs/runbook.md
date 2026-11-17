@@ -8,46 +8,79 @@ written here, fix it here: this file is the source of truth for LeRobot commands
 
 | Node | Role | Connected |
 |---|---|---|
-| Raspberry Pi 5 | robot node: teleop, recording, robot client, robotd | follower (USB serial), wrist + front cameras (USB), leader during recording |
-| Desktop RTX 3090 | training, policy server (`:8081`), K3s server, MCP | — |
-| Laptop | where the calibration originally lives | — |
+| Raspberry Pi 5 | robot node: teleop, recording, `lerobot-rollout` (remote inference client), robotd | follower (USB serial), wrist + front cameras (USB), leader during recording |
+| Desktop RTX 3090 | training, one `lerobot-policy-server` per task (ports 7447, 7448, …), K3s server, MCP | — |
+| Laptop | where the arm was first set up (`~/Projects/robotic-arm`) and the calibration lives | — |
 
 ## LeRobot version and verified facts
 
-LeRobot is pinned in `pyproject.toml` (`lerobot[feetech,async]==0.4.4`, the `async` extra provides gRPC
-for async inference). The facts below were checked against the 0.4.4 source. On the robot,
-confirm them with `--help` (R1 Step 3).
+LeRobot is pinned to **0.7.0** in `pyproject.toml`, the same version as `~/Projects/robotic-arm`:
 
-| Topic | Value in 0.4.4 | Note |
+- extra `robot` = `lerobot[feetech,core-scripts,remote]`, for every node with the arm or cameras
+- extra `train` = `robot` + `training`, for the desktop
+
+Everything below was checked on 0.7.0, and the scripts' commands are parsed by LeRobot's own config
+classes (see "How the scripts were verified").
+
+| Topic | Value in 0.7.0 | Note |
 |---|---|---|
-| Robot type (CLI) | `--robot.type=so101_follower` | **differs from the plan** (`so_follower` is the class name, not a registry name) |
-| Teleop type (CLI) | `--teleop.type=so101_leader` | **differs from the plan** (`so_leader`) |
-| Calibration path | `~/.cache/huggingface/lerobot/calibration/robots/so_follower/<id>.json`, `teleoperators/so_leader/<id>.json` | folder = class `name`, so the existing files work unchanged with `--robot.id=follower` / `--teleop.id=leader`; override with `HF_LEROBOT_CALIBRATION` |
+| Robot type (CLI) | `--robot.type=so101_follower` | `so_follower` is the class name, not a registry name |
+| Teleop type (CLI) | `--teleop.type=so101_leader` | |
+| Calibration path | `~/.cache/huggingface/lerobot/calibration/robots/so_follower/follower.json`, `teleoperators/so_leader/leader.json` | folder = class `name`; override with `HF_LEROBOT_CALIBRATION` |
+| Serial ports | `/dev/so101_follower`, `/dev/so101_leader` | udev symlinks by board serial: `deploy/udev/99-so101.rules` |
+| Cameras | wrist `/dev/v4l/by-id/usb-Generic_USB_HD_Camera_200910120001-video-index0`, front `/dev/v4l/by-id/usb-046d_HD_Pro_Webcam_C920_E971F1AF-video-index0` | by-id depends on the camera, not the host: same paths on the Pi |
 | Torque on disconnect | `--robot.disable_torque_on_disconnect=false` | default is `true` (the arm drops!) |
-| Cameras flag | `--robot.cameras='{"wrist": {"type": "opencv", "index_or_path": "/dev/v4l/by-id/...", "width": 640, "height": 480, "fps": 30}, "front": {...}}'` | JSON is valid YAML for draccus; `index_or_path` accepts an int or a path |
-| Policy server | `python -m lerobot.async_inference.policy_server --host --port --fps --inference_latency --obs_queue_timeout` | default port 8080, we use 8081 (robotd uses 8080) |
-| Robot client | `python -m lerobot.async_inference.robot_client` with `--robot.*`, `--server_address`, `--policy_type`, `--pretrained_name_or_path`, `--policy_device`, `--client_device`, `--actions_per_chunk` (**required, no default**), `--chunk_size_threshold`, `--task`, `--fps`, `--aggregate_fn_name` | on Ctrl-C/SIGINT the `finally` block calls `robot.disconnect()`, so the torque flag applies |
-| Record | `lerobot-record` with `--dataset.repo_id --dataset.single_task --dataset.num_episodes --dataset.episode_time_s --dataset.reset_time_s --dataset.fps --dataset.vcodec --dataset.push_to_hub --resume` | default `vcodec=libsvtav1`; also `h264`, `hevc`, `auto` |
-| Train | `lerobot-train --policy.type=act --dataset.repo_id --output_dir --job_name --policy.device --policy.push_to_hub --policy.repo_id --steps --batch_size` | defaults: 100k steps, batch 8, checkpoint every 20k |
+| Cameras flag | `--robot.cameras='{"wrist": {"type": "opencv", "index_or_path": "/dev/v4l/...", "width": 640, "height": 480, "fps": 30}, ...}'` | JSON is accepted |
+| Record | `lerobot-record --dataset.repo_id --dataset.single_task --dataset.num_episodes --dataset.episode_time_s --dataset.reset_time_s --dataset.fps --dataset.push_to_hub --resume` | codec: `--dataset.rgb_encoder.vcodec` (**not** `--dataset.vcodec`), default `libsvtav1`; also `--dataset.streaming_encoding` |
+| Train | `lerobot-train --policy.type=act --dataset.repo_id --output_dir --job_name --policy.device --policy.push_to_hub --policy.repo_id --steps --batch_size --save_freq` | ACT: `chunk_size=100`, `n_action_steps=100` |
+| **Async inference** | **`lerobot.async_inference` no longer exists** | replaced by `lerobot-policy-server` + `lerobot-rollout --inference.type=remote` |
+| Policy server | `lerobot-policy-server --config_path=<yaml>` | **one model per process, fixed at startup**; Zenoh transport; needs `deployment`, `semantics`, `features`, `action_feature` (generated by `scripts/server_config.py`) |
+| Rollout (robot side) | `lerobot-rollout --strategy.type=base --inference.type=remote --inference.endpoint=tcp/<host>:<port> --inference.deployment=<name> --inference.semantics=<same as server> --inference.encoding=jpeg --duration=<s> --task=<text>` | the client derives the features from the robot config and the server checks them at admission |
+| End of rollout | after `--duration` or SIGINT/Ctrl-C: back to the starting position (`--return_to_initial_position=true` by default), then `robot.disconnect()` | with `disable_torque_on_disconnect=false` the arm stays under torque |
 | Dataset viewer | `lerobot-dataset-viz --repo-id <repo> --episode-index 0` | rerun |
-| Other CLIs | `lerobot-find-port`, `lerobot-find-cameras`, `lerobot-calibrate`, `lerobot-replay`, `lerobot-info` | |
+| Other CLIs | `lerobot-find-port`, `lerobot-find-cameras opencv`, `lerobot-calibrate`, `lerobot-replay`, `lerobot-info` | |
 
-Python 3.12, torch 2.10 (pypi provides aarch64 wheels for the Pi and CUDA wheels for the desktop).
+### Remote inference: the contract
+
+A server serves one *deployment*, e.g. `cube_to_box`, with one model, and one robot session at a time
+(a second client gets "busy"). Several servers can run side by side, one per task, each on its own port.
+At connection time the client checks that it is talking to the right deployment and that the robot
+produces exactly the features the server expects:
+
+- `observation.state`: 6 float32 values, `shoulder_pan.pos … gripper.pos`
+- `observation.images.<camera>`: 480×640×3 uint8 for each camera in `robot.yaml`
+- `action`: 6 float32 values
+
+Both sides also carry the same `semantics` string (`so101-follower-joint-pos-v1`, defined in `scripts/lib.sh`).
+`scripts/server_config.py` builds this from `robot.yaml`, so the cameras in `robot.yaml` must be the ones
+the policy was trained with.
+
+Changing the policy (a new version, `_v2`) = restarting that task's server with the new repo.
+
+### How the scripts were verified (Nov 17, laptop, no arm)
+
+- The command of every script (`DRY_RUN=1`) was parsed with LeRobot 0.7.0's own config classes
+  (`TeleoperateConfig`, `RecordConfig`, `TrainPipelineConfig`, `ServerConfig`, `RolloutConfig`): all OK.
+- End to end on CPU: `lerobot-policy-server` with the config generated by `server_config.py` and the real
+  checkpoint `robotic-arm/outputs/train/act_so101_v2` (front + wrist), plus a remote client that derives its
+  features from an `SOFollower` configured like the real one (not connected) → admission OK, 100×6 action
+  chunk in ~0.2 s.
+- Not verified: real hardware, Zenoh over the LAN between two machines (desktop firewall: open TCP 7447–7448).
 
 ## Scripts
 
-All scripts read the follower port and cameras from `deploy/k8s/robotd/robot.yaml` (override with
-`ROBOT_CONFIG`) and `HF_USER`, `HF_TOKEN`, `LEADER_PORT` from `.env` (see `.env.example`).
+All scripts read the follower port, cameras and policy server host from `deploy/k8s/robotd/robot.yaml`
+(override with `ROBOT_CONFIG`), and `HF_USER`, `HF_TOKEN`, `LEADER_PORT` from `.env` (see `.env.example`).
 `DRY_RUN=1` prints the command without running it. Extra arguments are passed through to LeRobot.
 
 | Script | Where | What |
 |---|---|---|
-| `scripts/setup-node.sh` | Pi, desktop | uv, clone, `uv sync --extra robot`, copy calibration, check `dialout`/`video` groups |
+| `scripts/setup-node.sh` | Pi, desktop | uv, clone, `uv sync` (extras `robot`, plus `train` if there is `nvidia-smi`), copy calibration, check groups and the udev rule |
 | `scripts/teleop.sh` | Pi | `lerobot-teleoperate` leader → follower |
-| `scripts/record.sh <task> <n> "<instruction>"` | Pi | `lerobot-record` into `$HF_USER/so101_<task>`, 30 s episodes, 10 s reset, push to the Hub; `RESUME=1` to append |
+| `scripts/record.sh <task> <n> "<instruction>"` | Pi | `lerobot-record` into `$HF_USER/so101_<task>`, 30 s episodes, 10 s reset, push to the Hub; `RESUME=1` to append; `VCODEC=h264` |
 | `scripts/train-act.sh <task> <vN>` | desktop | `lerobot-train` ACT → `outputs/act_<task>_<vN>`, push to `$HF_USER/act_so101_<task>_<vN>` |
-| `scripts/policy-server.sh` | desktop | policy server on `0.0.0.0:8081` |
-| `scripts/robot-client.sh <policy_repo> "<instruction>"` | Pi | manual async inference run; Ctrl-C to end, the arm stays under torque |
+| `scripts/policy-server.sh <deployment> <policy> [port]` | desktop | generates `outputs/policy-server/<deployment>.yaml` and starts `lerobot-policy-server`; `DEVICE=cpu` to test |
+| `scripts/rollout.sh <deployment> "<instruction>"` | Pi | one autonomous episode, `DURATION=30`, `POLICY_PORT=7447` |
 
 ---
 
@@ -58,10 +91,10 @@ All scripts read the follower port and cameras from `deploy/k8s/robotd/robot.yam
 First choice: SLE Micro or openSUSE MicroOS/Tumbleweed aarch64. Check, in this order:
 
 - [ ] boots on the Pi 5, network ok
-- [ ] USB serial: follower appears in `/dev/serial/by-id/` (CH340/CH343 driver)
-- [ ] V4L2: both cameras in `/dev/v4l/by-id/`, a frame can be grabbed (`lerobot-find-cameras opencv`)
-- [ ] Python 3.12 via uv works (`uv python install 3.12`); on transactional systems (MicroOS/SLE Micro), install base
-      packages with `transactional-update pkg install git curl` + reboot
+- [ ] USB serial: the boards (CH343, `1a86:55d3`) appear as `/dev/ttyACM*`; after the udev rule, `/dev/so101_follower`
+- [ ] V4L2: both cameras in `/dev/v4l/by-id/` with the names above, a frame can be grabbed (`lerobot-find-cameras opencv`)
+- [ ] Python 3.12 via uv works; on transactional systems (MicroOS/SLE Micro), install base packages with
+      `transactional-update pkg install git curl` + reboot
 - [ ] K3s agent installs (can be checked later, Task 8)
 
 Fallback after half a day: Raspberry Pi OS 64-bit (Bookworm or newer).
@@ -79,6 +112,8 @@ On the Pi and on the desktop (calibration from the laptop):
 ```bash
 curl -LO <raw URL of scripts/setup-node.sh>   # or copy it with scp until the repo is published
 REPO_URL=<git url> CALIB_SRC=<laptop-host>:.cache/huggingface/lerobot/calibration bash setup-node.sh
+sudo cp ~/so101lab/deploy/udev/99-so101.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
+sudo usermod -aG dialout,video $USER   # then log in again
 cd ~/so101lab && cp .env.example .env && $EDITOR .env
 ```
 
@@ -86,29 +121,19 @@ The script refuses to overwrite a calibration file that differs: the calibration
 
 **TO FILL** — problems with setup-node.sh on each node:
 
-### Step 3: verify command names
-
-On the Pi, with the venv:
+### Step 3: verify commands on the real install
 
 ```bash
-uv run lerobot-find-port
-uv run lerobot-find-cameras opencv
-uv run lerobot-teleoperate --help
-uv run lerobot-record --help
-uv run lerobot-train --help          # on the desktop
-uv run python -m lerobot.async_inference.policy_server --help
-uv run python -m lerobot.async_inference.robot_client --help
+ls -l /dev/so101_* /dev/v4l/by-id/
+uv run lerobot-info
+DRY_RUN=1 scripts/teleop.sh           # and the same for the other scripts
 ```
 
-- [ ] the "LeRobot version and verified facts" table matches (in particular `so101_follower`, `so101_leader`,
-      `--robot.disable_torque_on_disconnect`, `--actions_per_chunk`)
-- [ ] `--robot.cameras` with the JSON shape above is accepted (`DRY_RUN=1 scripts/record.sh ...` gives the exact command)
+The command parsing was already verified (see above); here we check the devices and the install on aarch64.
 
 **TO FILL** — differences found:
 
 ### Step 4: teleop from the Pi
-
-Put stable ports in `robot.yaml` (`port:`) and `.env` (`LEADER_PORT=`), then:
 
 ```bash
 scripts/teleop.sh
@@ -116,7 +141,7 @@ scripts/teleop.sh
 
 Expected: the follower tracks the leader; after Ctrl-C the follower stays under torque.
 
-**TO FILL** — follower port, leader port, result:
+**TO FILL** — result:
 
 ---
 
@@ -125,23 +150,22 @@ Expected: the follower tracks the leader; after Ctrl-C the follower stays under 
 ### Step 1: workstation
 
 - Wrist and front cameras mounted firmly; they are **never moved** between recording and inference.
+  If a camera moves, record into a NEW dataset (mixing framings confuses the policy).
 - 15×15 cm zone and box position marked with tape.
 - Third camera for the demo video placed so it is not in the policy cameras' view.
 
 **TO FILL** — photo of the workstation: `docs/img/workstation.jpg`
 
-### Step 2: stable camera devices
+### Step 2: camera devices
+
+Already in `robot.yaml` (same cameras as robotic-arm). Check on the Pi:
 
 ```bash
 ls -l /dev/v4l/by-id/
 uv run lerobot-find-cameras opencv
 ```
 
-Use the `...-video-index0` entries (the capture node) in `robot.yaml`, 640×480 @ 30 fps. If two cameras
-are the same model and get the same by-id name, use `/dev/v4l/by-path/...` (bound to the USB port: never
-swap the cables).
-
-**TO FILL** — wrist device, front device, measured fps:
+**TO FILL** — measured fps on the Pi with both cameras:
 
 ### Step 3–4: test episodes
 
@@ -150,10 +174,11 @@ scripts/record.sh cube_to_box 2 "Put the cube in the box"
 uv run lerobot-dataset-viz --repo-id $HF_USER/so101_cube_to_box --episode-index 0
 ```
 
-Expected: both cameras sharp, joints consistent. If the video encoding after each episode takes longer
-than the 10 s reset on the Pi, use `VCODEC=h264` (or `--dataset.streaming_encoding=true`) and note it here.
-Delete the test dataset afterwards (local folder in `~/.cache/huggingface/lerobot/` and the Hub repo), or
-record the real data into a separate repo.
+Expected: both cameras sharp, joints consistent. If video encoding after each episode takes longer than the
+10 s reset on the Pi, use `VCODEC=h264` (or `--dataset.streaming_encoding=true`) and note it here.
+Delete the test dataset afterwards (local folder in `~/.cache/huggingface/lerobot/` and the Hub repo).
+
+During recording: → ends the episode (or the reset) early, ← discards and re-records it, Esc stops and saves.
 
 **TO FILL** — encoding time per episode, chosen vcodec:
 
@@ -166,13 +191,23 @@ RESUME=1 scripts/record.sh cube_to_box 10 "Put the cube in the box"   # followin
 
 Checklist: cover the zone uniformly (mentally split it into a 3×3 grid and rotate positions), alternate 2–3
 colors, ~10 episodes with distractor objects, lighting similar to the demo. Same instruction text in every
-batch. Check with `--resume` whether `num_episodes` means "additional" or "total" on 0.4.4.
+batch. With `--resume`, `num_episodes` = episodes to **add** (as in robotic-arm/scripts/record.sh).
 
 **TO FILL** — sessions (date, episodes, notes), final episode count:
 
 ---
 
-## R3 — ACT training and async inference test
+## R3 — ACT training and remote inference test
+
+### Step 0 (optional, before having the new dataset): test the Pi ↔ desktop chain
+
+The `robotic-arm` checkpoint (`outputs/train/act_so101_v2`, front + wrist cameras, red brick task) is
+enough to test the network and the server before recording: copy it to the desktop and
+
+```bash
+scripts/policy-server.sh test_v2 ~/act_so101_v2/checkpoints/last/pretrained_model   # desktop
+DURATION=10 scripts/rollout.sh test_v2 "Prendi il mattoncino rosso e mettilo nella scatola"   # Pi
+```
 
 ### Step 1–2: training (desktop, overnight)
 
@@ -181,31 +216,32 @@ scripts/train-act.sh cube_to_box v1
 ```
 
 Expected: decreasing loss, model on `$HF_USER/act_so101_cube_to_box_v1`. If the output folder already exists,
-lerobot-train refuses to start: use a new version or `--resume=true`.
+lerobot-train refuses to start: use a new version or `--resume=true --config_path=outputs/.../train_config.json`.
 
 **TO FILL** — steps, time, final loss:
 
-### Step 3–4: async inference Pi ↔ desktop
+### Step 3–4: remote inference Pi ↔ desktop
 
-On the desktop:
-
-```bash
-scripts/policy-server.sh
-```
-
-Set `policy_server: <desktop>:8081` in `robot.yaml`, then on the Pi:
+On the desktop (open TCP 7447 in the firewall):
 
 ```bash
-scripts/robot-client.sh $HF_USER/act_so101_cube_to_box_v1 "Put the cube in the box"
+scripts/policy-server.sh cube_to_box $HF_USER/act_so101_cube_to_box_v1 7447
 ```
 
-Expected: the arm attempts the task; after Ctrl-C it stays under torque. Tunables: `ACTIONS_PER_CHUNK`
-(default 50, must be ≤ the ACT `chunk_size`, 100 by default), `CHUNK_SIZE_THRESHOLD` (0.5).
+Wait for `Policy server ready ... awaiting one client`. Set `policy_server: <desktop host/IP>` in `robot.yaml`, then on the Pi:
+
+```bash
+scripts/rollout.sh cube_to_box "Put the cube in the box"
+```
+
+Expected: the arm attempts the task for 30 s, returns to its starting position, stays under torque.
+Tunables (pass as flags): `--inference.refill_seconds` (0.5), `--inference.max_observation_age_s` (5),
+`--inference.action_timeout_s` (5); `ENCODING=raw` if JPEG compression hurts the policy.
 
 Fallback (if the Pi ↔ desktop chain can't be made to work within half a day: latency, camera bandwidth, drivers):
-follower and cameras on the desktop, `robot.yaml` with the desktop's devices, same scripts.
+follower and cameras on the desktop, `policy_server: 127.0.0.1` in `robot.yaml`, same scripts.
 
-**TO FILL** — open port in the desktop firewall, observed latency/fps, fallback used yes/no:
+**TO FILL** — observed latency (rollout status log), fallback used yes/no:
 
 ### Step 5: 10 informal attempts
 
@@ -226,12 +262,13 @@ Below 5/10 → 30 more episodes (`RESUME=1 scripts/record.sh ...`) and `scripts/
 
 ## Plan deviations (Phase 0)
 
-- Robot/teleop types are `so101_follower` / `so101_leader` (plan: `so_follower` / `so_leader`). Task 1's
-  `RobotSettings.robot_type` defaults to `so101_follower`, and Task 2's test expects `--robot.type=so101_follower`.
-- `robot_client` needs `--actions_per_chunk` (required) and `--client_device`; Task 2's argv gets
-  `--actions_per_chunk=50` and `--client_device=cpu` as well.
-- `lerobot[feetech,async]==0.4.4` instead of `lerobot[feetech]`: async inference needs gRPC.
-- A minimal `pyproject.toml` (with only `pyyaml` and the `robot` extra) is created now, because
-  `setup-node.sh` needs it; Task 1 extends it.
-- Extra scripts beyond the plan: `scripts/lib.sh` (shared `.env`/`robot.yaml` reading), `scripts/teleop.sh`,
-  `scripts/robot-client.sh` (manual R3 Step 4 run with the same argv Task 2 will generate).
+- **LeRobot 0.7.0** (same as robotic-arm) instead of the async-inference API assumed by the plan: the policy is
+  chosen by the server at startup, not by the client. Consequences for the plan are recorded in the plan itself
+  (Tasks 1, 2, 4, 9).
+- Robot/teleop types are `so101_follower` / `so101_leader` (plan: `so_follower` / `so_leader`).
+- Ports via udev symlinks (`/dev/so101_*`) instead of `/dev/serial/by-id`.
+- `robot.yaml`: `policy_server` is the desktop host only (each task has its own port); `home_pose` uses LeRobot
+  action keys (`shoulder_pan.pos`, …), initial value from robotic-arm `poses.json[0]`.
+- A minimal `pyproject.toml` is created now because `setup-node.sh` needs it; Task 1 extends it.
+- Extra files beyond the plan: `scripts/lib.sh`, `scripts/teleop.sh`, `scripts/rollout.sh`,
+  `scripts/server_config.py`, `deploy/udev/99-so101.rules`.

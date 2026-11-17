@@ -3,7 +3,7 @@
 #
 # - loads .env (HF_USER, HF_TOKEN, LEADER_PORT, ...) without echoing it
 # - reads robot.yaml (ROBOT_CONFIG, default deploy/k8s/robotd/robot.yaml)
-#   and exports ROBOT_TYPE, ROBOT_ID, ROBOT_PORT, ROBOT_FPS, POLICY_SERVER, CAMERAS_ARG
+#   and exports ROBOT_TYPE, ROBOT_ID, ROBOT_PORT, ROBOT_FPS, POLICY_HOST, CAMERAS_ARG
 # - run: executes a command, or only prints it with DRY_RUN=1
 
 set -euo pipefail
@@ -55,7 +55,7 @@ values = {
     "ROBOT_ID": cfg.get("robot_id", "follower"),
     "ROBOT_PORT": cfg["port"],
     "ROBOT_FPS": str(cfg.get("fps", 30)),
-    "POLICY_SERVER": cfg.get("policy_server", ""),
+    "POLICY_HOST": cfg.get("policy_server", ""),
     "CAMERAS_ARG": json.dumps(cams),
 }
 for k, v in values.items():
@@ -71,4 +71,13 @@ run() {
   else
     "$@"
   fi
+}
+
+# Contract shared by lerobot-policy-server and lerobot-rollout (--inference.semantics):
+# the two sides must use the same string, and it changes only if the meaning of the
+# state/action values changes (e.g. joint units).
+SEMANTICS="${SEMANTICS:-so101-follower-joint-pos-v1}"
+
+validate_deployment() {
+  [[ "$1" =~ ^[a-z0-9_]+$ ]] || die "deployment must match ^[a-z0-9_]+$ (use the task name)"
 }

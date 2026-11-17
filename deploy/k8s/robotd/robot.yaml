@@ -1,23 +1,30 @@
 # Robot node settings (schema: so101lab.config.RobotSettings, Task 1).
-# Devices: always stable paths (/dev/serial/by-id/..., /dev/v4l/by-id/...),
-# never /dev/ttyACMn or /dev/videoN. Fill them in with lerobot-find-port and
-# lerobot-find-cameras (docs/runbook.md, R1/R2).
+# Devices are stable paths: udev symlinks (deploy/udev/99-so101.rules) and /dev/v4l/by-id,
+# which depend on the device serial, not on the host, so they are the same on the laptop and the Pi.
 robot_type: so101_follower   # LeRobot registry name; calibration lives in calibration/robots/so_follower/
 robot_id: follower
-port: /dev/serial/by-id/CHANGE-ME-follower
+port: /dev/so101_follower
 cameras:
   - name: wrist
-    device: /dev/v4l/by-id/CHANGE-ME-wrist-video-index0
+    device: /dev/v4l/by-id/usb-Generic_USB_HD_Camera_200910120001-video-index0
     width: 640
     height: 480
     fps: 30
   - name: front
-    device: /dev/v4l/by-id/CHANGE-ME-front-video-index0
+    device: /dev/v4l/by-id/usb-046d_HD_Pro_Webcam_C920_E971F1AF-video-index0
     width: 640
     height: 480
     fps: 30
 snapshot_camera: front
-policy_server: CHANGE-ME-desktop:8081
+# Host of the desktop running lerobot-policy-server; each deployment (task) has its own port.
+policy_server: CHANGE-ME-desktop
 fps: 30
-home_pose: {}          # filled by `so101lab capture-home` (Task 3)
+# Rest pose, LeRobot action keys. From robotic-arm poses.json[0]; re-capture with `so101lab capture-home` (Task 3).
+home_pose:
+  shoulder_pan.pos: -2.0
+  shoulder_lift.pos: -103.5
+  elbow_flex.pos: 96.4
+  wrist_flex.pos: 16.1
+  wrist_roll.pos: 0.2
+  gripper.pos: 0.5
 home_duration_s: 2.0

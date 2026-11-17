@@ -6,10 +6,11 @@
 #
 # - installs uv if missing
 # - clones the repo into checkout-dir (default ~/so101lab), or reuses the checkout the script runs from
-# - uv sync --extra robot (LeRobot pinned in pyproject.toml)
+# - uv sync with the node's extras (LeRobot pinned in pyproject.toml): "robot" everywhere,
+#   "train" too where nvidia-smi exists (desktop). Override with EXTRAS="robot train".
 # - copies the calibration folder from CALIB_SRC (local dir or scp-style host:path) into
 #   ~/.cache/huggingface/lerobot/calibration/, never overwriting a file that differs
-# - checks the user can open serial ports and cameras
+# - checks the user can open serial ports and cameras, and the udev rule for /dev/so101_*
 set -euo pipefail
 
 CALIB_DST="${HF_LEROBOT_CALIBRATION:-$HOME/.cache/huggingface/lerobot/calibration}"
@@ -44,8 +45,14 @@ else
 fi
 
 # 3. python deps
-log "uv sync --extra robot (first run downloads torch, takes a while)"
-(cd "$repo" && uv sync --extra robot)
+if [[ -z "${EXTRAS:-}" ]]; then
+  EXTRAS=robot
+  command -v nvidia-smi >/dev/null 2>&1 && EXTRAS="robot train"
+fi
+extra_args=()
+for e in $EXTRAS; do extra_args+=(--extra "$e"); done
+log "uv sync ${extra_args[*]} (first run downloads torch, takes a while)"
+(cd "$repo" && uv sync "${extra_args[@]}")
 
 # 4. calibration
 if [[ -n "${CALIB_SRC:-}" ]]; then
@@ -75,12 +82,18 @@ for f in "${CALIB_FILES[@]}"; do
   [[ -f "$CALIB_DST/$f" ]] || echo "warning: missing $CALIB_DST/$f" >&2
 done
 
-# 5. device permissions (serial = dialout, cameras = video)
-for g in dialout video; do
+# 5. device permissions (serial = dialout, or uucp on Arch; cameras = video) and udev symlinks
+serial_group=dialout
+getent group dialout >/dev/null || serial_group=uucp
+for g in "$serial_group" video; do
   if getent group "$g" >/dev/null && ! id -nG | tr ' ' '\n' | grep -qx "$g"; then
     echo "warning: $USER is not in group '$g': sudo usermod -aG $g $USER, then log in again" >&2
   fi
 done
+if [[ ! -f /etc/udev/rules.d/99-so101.rules ]]; then
+  echo "note: for /dev/so101_follower and /dev/so101_leader install the udev rule (GROUP=$serial_group):" >&2
+  echo "      sudo cp $repo/deploy/udev/99-so101.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger" >&2
+fi
 
 # 6. .env
 [[ -f "$repo/.env" ]] || echo "note: create $repo/.env from .env.example (HF_USER, HF_TOKEN, LEADER_PORT)"
