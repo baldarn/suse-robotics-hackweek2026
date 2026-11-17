@@ -1,0 +1,16 @@
+[project]
+name = "so101lab"
+version = "0.1.0"
+description = "SO-101 robot learning stack: robotd, MCP server and evaluation around LeRobot"
+readme = "docs/hackweek-description.md"
+requires-python = ">=3.12,<3.13"
+dependencies = ["pyyaml"]
+
+[project.optional-dependencies]
+# LeRobot is pinned: CLI flags change between versions and docs/runbook.md
+# records the commands verified against this exact version.
+robot = ["lerobot[feetech,async]==0.4.4"]
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"

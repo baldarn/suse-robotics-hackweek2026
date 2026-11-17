@@ -17,7 +17,7 @@
 - Task 1 `cube_to_box`: cube in a ~15×15 cm zone, roughly constant orientation, fixed box, success = released inside the box, 30 s timeout.
 - Task 2 `box_to_zone`: from the box back to the starting zone, 30 s timeout.
 - ~50 episodes per task; 2–3 cubes of different colors, alternated (one at a time); cameras fixed and never moved between recording and inference.
-- Existing calibration (on this laptop): `~/.cache/huggingface/lerobot/calibration/robots/so_follower/follower.json` and `teleoperators/so_leader/leader.json` → robot type `so_follower` id `follower`, teleop type `so_leader` id `leader`. Must be copied unchanged to the Pi and the desktop.
+- Existing calibration (on this laptop): `~/.cache/huggingface/lerobot/calibration/robots/so_follower/follower.json` and `teleoperators/so_leader/leader.json` → CLI robot type `so101_follower` id `follower`, teleop type `so101_leader` id `leader` (the folder names are the LeRobot class names; see `docs/runbook.md`). Must be copied unchanged to the Pi and the desktop.
 - Policy server and training run **natively** on the desktop (no GPU in K3s). Robot client on the Pi.
 - Episodes: end on timeout or `stop`, then rest pose; in the official evaluation the outcome is marked by the human; the cube is reset by hand during evaluation.
 - The arm must never drop: every connect/disconnect from our code and from the robot client uses `disable_torque_on_disconnect=false`.
@@ -46,7 +46,7 @@ Manual work in front of the robot. The agent prepares scripts and `docs/runbook.
 - [ ] **Step 1:** OS on the Pi: SLE Micro or openSUSE MicroOS/Tumbleweed aarch64, half-day timebox (boot, USB serial, V4L2 cameras, K3s); otherwise Raspberry Pi OS 64-bit. Record the choice and the issues in the runbook.
 - [ ] **Step 2:** `scripts/setup-node.sh` (Pi and desktop): installs uv, clones the repo, `uv sync --extra robot`, copies the calibration folder to `~/.cache/huggingface/lerobot/calibration/`.
 - [ ] **Step 3:** Check and record the actual names in the runbook: `lerobot-find-port`, `lerobot-find-cameras`, `lerobot-teleoperate --help`, `lerobot-record --help`, `lerobot-train --help`, and the async inference modules (`python -m lerobot.async_inference.policy_server --help`, `python -m lerobot.async_inference.robot_client --help`). In particular, record the name of the torque-on-disconnect flag.
-- [ ] **Step 4:** Teleop from the Pi: `lerobot-teleoperate --robot.type=so_follower --robot.id=follower --robot.port=<port> --teleop.type=so_leader --teleop.id=leader --teleop.port=<port>`.
+- [ ] **Step 4:** Teleop from the Pi: `lerobot-teleoperate --robot.type=so101_follower --robot.id=follower --robot.port=<port> --teleop.type=so101_leader --teleop.id=leader --teleop.port=<port>`.
   Expected: the follower tracks the leader.
 - [ ] **Step 5:** Commit runbook and script.
 
@@ -108,12 +108,12 @@ tests/
 **Interfaces:**
 - Produces:
   - `CameraSettings(name: str, device: str, width: int = 640, height: int = 480, fps: int = 30)`
-  - `RobotSettings(robot_type: str = "so_follower", robot_id: str = "follower", port: str, cameras: list[CameraSettings], snapshot_camera: str = "front", policy_server: str, fps: int = 30, home_pose: dict[str, float] = {}, home_duration_s: float = 2.0)`; validator: `snapshot_camera` must be one of the camera names.
+  - `RobotSettings(robot_type: str = "so101_follower", robot_id: str = "follower", port: str, cameras: list[CameraSettings], snapshot_camera: str = "front", policy_server: str, fps: int = 30, home_pose: dict[str, float] = {}, home_duration_s: float = 2.0)`; validator: `snapshot_camera` must be one of the camera names.
   - `load_settings(path: Path) -> RobotSettings`
   - `Task(name: str  # ^[a-z0-9_]+$, description: str, policy_type: Literal["act", "smolvla"] = "act", policy_repo: str, timeout_s: float = 30.0  # 0 < x <= 300, instruction: str | None = None)`; `Task.prompt` property = `instruction or description`.
   - `class CatalogError(ValueError)`; `load_catalog(path: Path) -> dict[str, Task]` (YAML: `tasks: [ ... ]`).
 
-- [ ] **Step 1:** `uv init --package` in the repo, base dependencies (`fastapi uvicorn prometheus-client httpx mcp pydantic pyyaml opencv-python-headless`), extra `robot = ["lerobot[feetech]"]`, dev `pytest respx`.
+- [ ] **Step 1:** `uv init --package` in the repo, base dependencies (`fastapi uvicorn prometheus-client httpx mcp pydantic pyyaml opencv-python-headless`), extra `robot = ["lerobot[feetech,async]==0.4.4"]` (already created in Phase 0, extend it), dev `pytest respx`.
 - [ ] **Step 2: Failing tests**
 
 ```python
@@ -142,7 +142,7 @@ def test_repo_robot_yaml_loads(): ...  # load_settings on the repo file
 - Consumes: `Task`, `RobotSettings` (Task 1)
 - Produces: `build_client_command(task: Task, settings: RobotSettings, python: str = sys.executable) -> list[str]`
 
-- [ ] **Step 1: Failing tests** — the argv contains exactly: `-m lerobot.async_inference.robot_client` (or the module recorded in R1), `--robot.type=so_follower`, `--robot.id=follower`, `--robot.port=<port>`, `--robot.disable_torque_on_disconnect=false` (flag name from R1), `--robot.cameras=<json>` with keys `wrist` and `front` and their device/width/height/fps, `--server_address=<policy_server>`, `--policy_type=act`, `--pretrained_name_or_path=<policy_repo>`, `--policy_device=cuda`, `--task=<task.prompt>`, `--fps=30`. Extra test: no argv element contains the `HF_TOKEN` value set with `monkeypatch.setenv`.
+- [ ] **Step 1: Failing tests** — the argv contains exactly: `-m lerobot.async_inference.robot_client` (or the module recorded in R1), `--robot.type=so101_follower`, `--robot.id=follower`, `--robot.port=<port>`, `--robot.disable_torque_on_disconnect=false` (flag name from R1), `--robot.cameras=<json>` with keys `wrist` and `front` and their device/width/height/fps, `--server_address=<policy_server>`, `--policy_type=act`, `--pretrained_name_or_path=<policy_repo>`, `--policy_device=cuda`, `--client_device=cpu`, `--actions_per_chunk=50`, `--task=<task.prompt>`, `--fps=30`. Extra test: no argv element contains the `HF_TOKEN` value set with `monkeypatch.setenv`.
 - [ ] **Step 2:** Run → FAIL.
 - [ ] **Step 3:** Implement; the JSON shape of `--robot.cameras` is the one documented in the runbook (R1 Step 3).
 - [ ] **Step 4:** Run → PASS. Commit `feat: robot client command builder`.

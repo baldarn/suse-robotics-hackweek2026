@@ -1,0 +1,23 @@
+# Robot node settings (schema: so101lab.config.RobotSettings, Task 1).
+# Devices: always stable paths (/dev/serial/by-id/..., /dev/v4l/by-id/...),
+# never /dev/ttyACMn or /dev/videoN. Fill them in with lerobot-find-port and
+# lerobot-find-cameras (docs/runbook.md, R1/R2).
+robot_type: so101_follower   # LeRobot registry name; calibration lives in calibration/robots/so_follower/
+robot_id: follower
+port: /dev/serial/by-id/CHANGE-ME-follower
+cameras:
+  - name: wrist
+    device: /dev/v4l/by-id/CHANGE-ME-wrist-video-index0
+    width: 640
+    height: 480
+    fps: 30
+  - name: front
+    device: /dev/v4l/by-id/CHANGE-ME-front-video-index0
+    width: 640
+    height: 480
+    fps: 30
+snapshot_camera: front
+policy_server: CHANGE-ME-desktop:8081
+fps: 30
+home_pose: {}          # filled by `so101lab capture-home` (Task 3)
+home_duration_s: 2.0
