@@ -141,6 +141,19 @@ Un minimo di infrastruttura (K3s, Fleet, Grafana) è incluso **solo se costa poc
 ### 8. AI privata: OS SUSE e LLM locale (richiesta dell'utente)
 - **OS del Pi:** priorità a un OS SUSE (SLE Micro o openSUSE MicroOS/Tumbleweed aarch64) con K3s; timebox
   **mezza giornata** in preparazione, poi fallback Raspberry Pi OS 64-bit.
+  *(Aggiornato il 20/11: SL Micro e Leap Micro fino alla 6.2 non supportano il Pi 5. Fase 0 su Tumbleweed JeOS;
+  poi openSUSE MicroOS su una seconda SD, configurata al primo avvio con Combustion — lo stesso modello
+  immutabile/transazionale di SL Micro e SUSE Edge. La SD con Tumbleweed resta il fallback. Piano: Task R4.)*
+
+### 9. Posizionamento (aggiunto il 20/11)
+- Dal keynote SKO FY27: i clienti chiedono protezione della IP, sovranità e controllo, sicurezza enterprise;
+  l'AI si sposta verso ambienti controllati dall'azienda, fino al "local compute". Il progetto si presenta come
+  **AI fisica sovrana su stack SUSE edge**: dati, modelli e agente restano in casa.
+- Usare i pezzi di SUSE Edge che esistono (modello SL Micro/MicroOS, K3s, Fleet, Combustion come analogo di
+  Edge Image Builder) e documentare cosa è servito aggiungere a mano: la **gap analysis SUSE Edge per la
+  robotica** è un deliverable (proposta, piano Task 12).
+- Nessun "privacy gate" da scrivere: esistono già gateway MCP open source con policy (agentgateway,
+  ContextForge, mcp-warden…). Se avanza tempo, agentgateway davanti al server MCP (stretch).
 - **Agente con LLM locale:** tutto gira in casa, nessun servizio cloud nel ciclo di controllo né nell'agente.
   - Ollama + Open WebUI sul desktop (i componenti dello stack SUSE AI; usare le immagini SUSE AI se l'accesso
     è semplice, altrimenti upstream — *mia scelta*).
@@ -165,7 +178,7 @@ Un minimo di infrastruttura (K3s, Fleet, Grafana) è incluso **solo se costa poc
 | Gio 3 | Server MCP + agente | Compiti lanciati da chat |
 | Ven 4 | Video demo, README, pagina hackweek | Repo pubblico + video |
 
-Ordine di taglio se si è in ritardo: Fleet → LLM locale → K3s → Grafana → compito 2. Mai tagliare compito 1 + valutazione.
+Ordine di taglio se si è in ritardo: MicroOS (si resta su Tumbleweed) → Fleet → LLM locale → K3s → Grafana → compito 2. Mai tagliare compito 1 + valutazione.
 
 ## Lasciato al builder
 

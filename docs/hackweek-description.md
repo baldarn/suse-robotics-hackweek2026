@@ -26,7 +26,7 @@ on open source software.
 ## Scope
 
 - Teleoperate the arm, record demonstrations, train an imitation-learning policy (ACT) with Hugging Face LeRobot on a local GPU.
-- Run the robot node on a Raspberry Pi 5 with openSUSE / SLE Micro and K3s; policy inference served from a GPU machine on the LAN.
+- Run the robot node on a Raspberry Pi 5 with openSUSE MicroOS (the immutable, transactional model of SL Micro and SUSE Edge, configured on first boot with Combustion) and K3s; policy inference served from a GPU machine on the LAN.
 - A local open-weights LLM (Ollama + Open WebUI, the building blocks of SUSE AI) drives the robot through an MCP server:
   "put the cube in the box and check you did it". If local models aren't reliable enough at tool calling yet,
   Claude is the fallback agent, through the same MCP server.
@@ -42,7 +42,9 @@ on open source software.
    - K3s manifests, Fleet GitOps setup, Grafana dashboard, plus a simulated robot to demo fleet-wide updates.
 4. **Private AI agent demo**
    - Comparison of local open models vs Claude on the same robot-control scenario.
-5. **Published results**
+5. **SUSE Edge gap analysis for robotics**
+   - What the SUSE edge stack already covers for a learning robot, and what had to be added by hand, mapped to the components that could close each gap.
+6. **Published results**
    - Open datasets and models on Hugging Face, evaluation reports, demo video.
 
 ## Outcome

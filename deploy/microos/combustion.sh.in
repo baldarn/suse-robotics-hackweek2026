@@ -1,0 +1,60 @@
+#!/bin/bash
+# combustion: network
+#
+# First-boot configuration for the SO-101 robot node on openSUSE MicroOS (Raspberry Pi 5).
+# Template: placeholders are filled in by scripts/make-combustion.sh. The generated file contains
+# your SSH public key: it lives under outputs/ (gitignored), never commit it.
+#
+# Combustion runs this inside a transactional-update shell: packages and files land in the new
+# snapshot, and if the script fails the snapshot is rolled back and the boot fails (so keep every
+# step idempotent and defensive). K3s is not installed here: Task 8 installs it after first boot,
+# with the official installer, which handles the transactional reboot and k3s-selinux itself.
+set -euo pipefail
+
+NODE_HOSTNAME='@NODE_HOSTNAME@'
+NODE_USER='@NODE_USER@'
+NODE_TZ='@NODE_TZ@'
+
+# Hostname and timezone
+echo "$NODE_HOSTNAME" > /etc/hostname
+ln -sf "/usr/share/zoneinfo/$NODE_TZ" /etc/localtime
+
+# Base packages (uv downloads Python itself; git to clone the repo; v4l-utils to debug cameras;
+# gcc + linux-glibc-devel to build evdev, pulled in by lerobot[core-scripts] -> pynput, no aarch64 wheel)
+zypper --non-interactive install --no-recommends git curl tar gzip v4l-utils gcc linux-glibc-devel
+
+# Groups needed for the serial boards and the cameras (exist on openSUSE, create them if not)
+for g in dialout video; do
+  getent group "$g" >/dev/null || groupadd -r "$g"
+done
+
+# User with SSH key only (no password). /home is a separate subvolume, not mounted yet here.
+mountpoint -q /home || mount /home
+if ! id "$NODE_USER" >/dev/null 2>&1; then
+  useradd -m -G dialout,video "$NODE_USER"
+fi
+install -d -m 700 -o "$NODE_USER" -g "$(id -gn "$NODE_USER")" "/home/$NODE_USER/.ssh"
+cat > "/home/$NODE_USER/.ssh/authorized_keys" <<'EOF'
+@SSH_PUBKEY@
+EOF
+chown "$NODE_USER:" "/home/$NODE_USER/.ssh/authorized_keys"
+chmod 600 "/home/$NODE_USER/.ssh/authorized_keys"
+
+# sudo without password: root has no password, and openSUSE's sudo asks for the target's one.
+# Acceptable on a lab robot on a home LAN; remove for anything else.
+echo "$NODE_USER ALL=(ALL) NOPASSWD: ALL" > "/etc/sudoers.d/90-$NODE_USER"
+chmod 440 "/etc/sudoers.d/90-$NODE_USER"
+
+# Stable names for the SO-101 boards (copy of deploy/udev/99-so101.rules)
+cat > /etc/udev/rules.d/99-so101.rules <<'EOF'
+@UDEV_RULES@
+EOF
+
+# SSH on, password logins off (keys only)
+mkdir -p /etc/ssh/sshd_config.d
+echo "PasswordAuthentication no" > /etc/ssh/sshd_config.d/90-so101.conf
+systemctl enable sshd.service
+
+# Marker shown on the console login screen
+mkdir -p /etc/issue.d
+echo "Configured by combustion (so101lab) for $NODE_USER" > /etc/issue.d/90-combustion.issue
