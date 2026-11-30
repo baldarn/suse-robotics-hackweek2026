@@ -6,8 +6,8 @@
 #
 # - installs uv if missing
 # - clones the repo into checkout-dir (default ~/so101lab), or reuses the checkout the script runs from
-# - uv sync with the node's extras (LeRobot pinned in pyproject.toml): "robot" everywhere,
-#   "train" too where nvidia-smi exists (desktop). Override with EXTRAS="robot train".
+# - uv sync with the node's extra (LeRobot pinned in pyproject.toml): "train" where nvidia-smi
+#   exists (GPU desktop, CUDA torch), "robot" elsewhere (CPU torch). Override with EXTRAS=robot|train.
 # - copies the calibration folder from CALIB_SRC (local dir or scp-style host:path) into
 #   ~/.cache/huggingface/lerobot/calibration/, never overwriting a file that differs
 # - checks the user can open serial ports and cameras, and the udev rule for /dev/so101_*
@@ -47,7 +47,7 @@ fi
 # 3. python deps
 if [[ -z "${EXTRAS:-}" ]]; then
   EXTRAS=robot
-  command -v nvidia-smi >/dev/null 2>&1 && EXTRAS="robot train"
+  command -v nvidia-smi >/dev/null 2>&1 && EXTRAS=train
 fi
 extra_args=()
 for e in $EXTRAS; do extra_args+=(--extra "$e"); done

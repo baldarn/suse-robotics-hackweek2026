@@ -13,7 +13,10 @@
 ## Global Constraints
 
 - Minimum bar: task 1 succeeds in ≥ 7/10 autonomous attempts; this and the evaluation are never cut.
-- Cut order if behind schedule: Fleet → local LLM → K3s → Grafana → task 2.
+- Cut order if behind schedule: MicroOS (stay on Tumbleweed) → Fleet → local LLM → K3s → Grafana → task 2.
+- Pi OS: openSUSE Tumbleweed JeOS for Phase 0 (flashed Nov 19); openSUSE MicroOS on a second SD card from Task R4 (decided Nov 20). SL Micro and Leap Micro ≤ 6.2 don't support the Pi 5; MicroOS is the same immutable/transactional model as SL Micro (SUSE Edge) on a Tumbleweed base. The Tumbleweed SD stays as the fallback.
+- **Robot node on the PC (decided Nov 30, hackweek day 1):** MicroOS booted and LeRobot installed on a Pi 4, but the follower's servo bus loses ~40–50% of sync reads from the Pi (0% from the PC, same cables and arm; leader clean on both). Not worth more hackweek time: leader, follower and cameras stay on the PC (the R3 Step 4 fallback, `robot.yaml` unchanged, `policy_server` = the desktop), and the Pi/MicroOS edge node is shown with the simulated robot (`robotd --fake`, Task 8/9). Findings in `docs/suse-edge-gaps.md`.
+- Positioning (decided Nov 20, from the SKO FY27 keynote: private AI, sovereignty, enterprise security, local compute): the project is "sovereign physical AI on a SUSE edge stack". Use existing SUSE Edge pieces (MicroOS/SL Micro model, K3s, Fleet, Combustion as the Edge Image Builder analogue) and record what had to be added by hand (Task 12). Don't build a policy gate: open-source MCP gateways already exist (Stretch: agentgateway).
 - Task 1 `cube_to_box`: cube in a ~15×15 cm zone, roughly constant orientation, fixed box, success = released inside the box, 30 s timeout.
 - Task 2 `box_to_zone`: from the box back to the starting zone, 30 s timeout.
 - ~50 episodes per task; 2–3 cubes of different colors, alternated (one at a time); cameras fixed and never moved between recording and inference.
@@ -44,11 +47,11 @@ Manual work in front of the robot. The agent prepares scripts and `docs/runbook.
 **Files:**
 - Create: `docs/runbook.md`, `scripts/setup-node.sh`, `scripts/lib.sh`, `scripts/teleop.sh`, `deploy/udev/99-so101.rules`
 
-- [ ] **Step 1:** OS on the Pi: SLE Micro or openSUSE MicroOS/Tumbleweed aarch64, half-day timebox (boot, USB serial, V4L2 cameras, K3s); otherwise Raspberry Pi OS 64-bit. Record the choice and the issues in the runbook.
-- [ ] **Step 2:** `scripts/setup-node.sh` (Pi and desktop): installs uv, clones the repo, `uv sync --extra robot` (+ `--extra train` on the desktop), copies the calibration folder to `~/.cache/huggingface/lerobot/calibration/`.
+- [ ] **Step 1:** OS on the Pi: openSUSE Tumbleweed JeOS aarch64 (flashed Nov 19), half-day timebox (boot, USB serial, V4L2 cameras); otherwise Raspberry Pi OS 64-bit. Record the issues in the runbook. The move to MicroOS is Task R4, after the Phase 0 chain works.
+- [x] **Step 2:** `scripts/setup-node.sh` (Pi and desktop): installs uv, clones the repo, `uv sync --extra robot` (CPU torch) or `--extra train` on the GPU desktop (CUDA torch; the extras are mutually exclusive since Nov 30), copies the calibration folder to `~/.cache/huggingface/lerobot/calibration/`.
 - [x] **Step 3:** Commands verified on LeRobot 0.7.0 (Nov 17, by parsing every script's argv with LeRobot's config classes, plus an end-to-end CPU test of policy server + remote client with the robotic-arm checkpoint); recorded in the runbook. On the Pi: check devices (`/dev/so101_*`, `/dev/v4l/by-id/`) and `lerobot-info`.
-- [ ] **Step 4:** Teleop from the Pi: `scripts/teleop.sh` (`lerobot-teleoperate --robot.type=so101_follower --robot.id=follower --robot.port=/dev/so101_follower --teleop.type=so101_leader --teleop.id=leader --teleop.port=/dev/so101_leader`).
-  Expected: the follower tracks the leader.
+- [x] **Step 4:** Teleop ~~from the Pi~~ from the PC (Nov 30, see Global Constraints): `scripts/teleop.sh` (`lerobot-teleoperate --robot.type=so101_follower --robot.id=follower --robot.port=/dev/so101_follower --teleop.type=so101_leader --teleop.id=leader --teleop.port=/dev/so101_leader`).
+  Expected: the follower tracks the leader. Result: 59.5 Hz effective at a 60 Hz target, loop work 2.1 ms mean / 3.0 ms worst.
 - [ ] **Step 5:** Commit runbook and script.
 
 ### Task R2: Cameras, workstation and task 1 dataset
@@ -73,6 +76,19 @@ Manual work in front of the robot. The agent prepares scripts and `docs/runbook.
 - [ ] **Step 4:** From the Pi, `scripts/rollout.sh cube_to_box "Put the cube in the box"` (`lerobot-rollout --inference.type=remote`, torque-on-disconnect disabled, `--duration=30`). Expected: the arm attempts the task; at the end it returns to its starting position and stays under torque.
   Fallback if the Pi↔desktop chain causes trouble (latency, camera bandwidth, drivers) and can't be fixed within half a day: follower and cameras on the desktop, robotd runs there (same code, `robot.yaml` with `policy_server: 127.0.0.1`). Record it in the runbook.
 - [ ] **Step 5:** 10 informal attempts; record the success rate in the runbook. Below 5/10 → 30 more episodes (R2 Step 5) and a new version.
+
+### Task R4: MicroOS robot node (second SD card, before Nov 29)
+
+Only after R3 Step 4 works on Tumbleweed, so OS problems never mix with arm problems. Timebox half a day; if it fails, keep the Tumbleweed SD and note why in the runbook (that note goes into Task 12).
+
+**Files:**
+- Create: `deploy/microos/combustion.sh.in` (first-boot config template: hostname, key-only SSH user in `dialout`/`video`, passwordless sudo, base packages, SO-101 udev rules), `scripts/make-combustion.sh` (fills the template into `outputs/combustion/`, gitignored because it holds the SSH key)
+
+- [x] **Step 1:** Template and generator written (Nov 20); generator tested with a throwaway key (`bash -n` on the output, bad key and bad hostname rejected).
+- [x] **Step 2:** (Nov 30, on a Pi 4: the Pi 5 did not boot and was not debugged further) EEPROM updated on the Pi (Raspberry Pi Imager); `openSUSE-MicroOS.aarch64-RaspberryPi.raw.xz` on the second SD; `scripts/make-combustion.sh` → USB stick labelled `COMBUSTION` (commands printed by the script).
+- [x] **Step 3:** (Nov 30, Pi 4: SSH key login, `dialout,video`, Enforcing, `/dev/so101_*` present; hostname not resolvable without mDNS, used the DHCP address) First boot with SD + stick. Expected: `ssh <user>@so101-pi` works, `/dev/so101_follower` exists, `id` shows `dialout,video`, `getenforce` = Enforcing. Known Pi 5 issue: U-Boot hang (workaround in the openSUSE Pi 5 HCL page).
+- [ ] **Step 4:** (Nov 30: setup done after adding `gcc linux-glibc-devel` and pinning torch < 2.10 on aarch64; teleop blocked by servo-bus timeouts on the follower, see the Nov 30 decision. Dropped for the hackweek.) `scripts/setup-node.sh` as on Tumbleweed (uv and LeRobot live in `$HOME`, no transactional-update needed), then R1 Step 4 (teleop) and R3 Step 4 (remote rollout) again. Expected: same behaviour as on Tumbleweed. Record SELinux denials, if any (`ausearch -m avc`), without disabling SELinux.
+- [ ] **Step 5:** Commit runbook notes.
 
 ---
 
@@ -291,7 +307,7 @@ Decisions:
 
 - [ ] **Step 1: Failing tests** — `kubectl kustomize deploy/k8s/robotd`, `deploy/k8s/robotd-fake` and `deploy/k8s/policy-servers` succeed (subprocess); every task in the repo catalog has exactly one policy-server Deployment whose port matches its `server_port`; the robotd Deployment has `strategy.type == "Recreate"` and nodeSelector `robot`; the fake one has `--fake` in its args; every `expr` in the dashboard JSON uses only metrics defined in `so101lab.robotd.metrics`.
 - [ ] **Step 2:** Run → FAIL. **Step 3:** Write Dockerfile, manifests and dashboard. **Step 4:** Run → PASS.
-- [ ] **Step 5:** On the hardware: install K3s (server on the desktop, agent on the Pi), label the nodes, build+import the images, `kubectl apply -k` the four folders. Expected: `curl http://<pi>:30080/status` responds, the policy-server pods log `Policy server ready`, a `run_task` from the Pi works against them, Grafana shows both the real and the fake temperatures.
+- [ ] **Step 5:** On the hardware: install K3s (server on the desktop, agent on the Pi; on MicroOS the official installer pulls `k3s-selinux` through transactional-update and needs one reboot before the agent starts), label the nodes, build+import the images, `kubectl apply -k` the four folders. Expected: `curl http://<pi>:30080/status` responds, the policy-server pods log `Policy server ready`, a `run_task` from the Pi works against them, Grafana shows both the real and the fake temperatures.
 - [ ] **Step 6:** Commit `feat: k3s deployment and grafana dashboard`.
 
 ### Task 9: Fleet GitOps
@@ -328,6 +344,21 @@ Decisions: Ollama + Open WebUI on the desktop with access to the 3090; the MCP s
 - [ ] **Step 3 (Thu):** Agent demo: "put the cube in the box, check you did it, then put it back" (1→2 chain with `get_snapshot`).
 - [ ] **Step 4 (Fri):** `README.md` (what it is, architecture, evaluation results with links to the reports in `evals/`, links to datasets and models on the Hub, video), demo video edited from the third camera's footage, hackweek page.
 - [ ] **Step 5:** Commit `docs: results and demo`.
+
+### Task 12: SUSE Edge gap analysis for robotics (proposal, Nov 20)
+
+Cheap and useful for SUSE product management: written along the way, finalised on Friday. Never cuts into task 1 + evaluation.
+
+**Files:**
+- Create: `docs/suse-edge-gaps.md`
+
+- [ ] **Step 1:** During Phases 0–2, every manual step needed to run the robot on the SUSE stack goes into the doc as one line: what, why, how long it took. Seed list: no packaged/supported LeRobot or ROS 2; udev rules and serial/camera access from pods (`privileged` + hostPath `/dev`); no SL Micro image for the Pi 5; RT kernel tuning documented only for telco; Fleet rolls out manifests but knows nothing about model versions, pre-rollout evaluation or rollback on worse success rate; SELinux issues found in R4.
+- [ ] **Step 2 (Fri):** For each gap: which SUSE Edge component it belongs to (SL Micro, EIB/Combustion, K3s, Fleet, SUSE Security, SUSE AI) and what a product fix would look like. Optional: control-loop latency, standard vs RT kernel, if there was time.
+- [ ] **Step 3:** Link it from the README. Commit `docs: suse edge gap analysis`.
+
+### Stretch: MCP policy gate with agentgateway (proposal, Nov 20)
+
+Only if Task 11 Steps 1–3 are done. agentgateway (Linux Foundation / AAIF, Apache 2.0) in front of the MCP server (`--transport http`), with CEL `mcpAuthorization` rules: `list_tasks`, `get_status`, `get_snapshot`, `stop`, `go_home` open to every agent identity; `run_task` only to an identity with the operator role. Its rules don't see tool arguments; argument-bound human approval would need mcp-warden or a confirmation in robotd. Physical limits (workspace, speed, stop) stay in robotd regardless.
 
 ### Stretch: language-conditioned SmolVLA
 
