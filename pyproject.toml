@@ -1,0 +1,43 @@
+[project]
+name = "so101lab"
+version = "0.1.0"
+description = "SO-101 robot learning stack: robotd, MCP server and evaluation around LeRobot"
+readme = "docs/hackweek-description.md"
+requires-python = ">=3.12,<3.13"
+dependencies = ["pyyaml"]
+
+[project.optional-dependencies]
+# LeRobot is pinned: CLI flags change between versions and docs/runbook.md
+# records the commands verified against this exact version.
+# robot: every node with the arm or cameras (teleop, record, rollout as remote-inference client);
+#        CPU-only torch wheels (no NVIDIA GPU there, and much smaller than the CUDA ones)
+# train: the GPU desktop (training + lerobot-policy-server); a superset of robot, CUDA torch
+#        from PyPI. The two extras are mutually exclusive: install one or the other.
+robot = ["lerobot[feetech,core-scripts,remote]==0.7.0", "torch", "torchvision"]
+train = ["lerobot[feetech,core-scripts,training,remote]==0.7.0"]
+
+[tool.uv]
+# torch 2.10 aarch64 wheels die with SIGILL on the Raspberry Pi 4 (Cortex-A72, plain ARMv8.0:
+# no LSE/fp16/dotprod). 2.7.1-2.9.1 verified working there on Nov 30. x86_64 is not affected.
+constraint-dependencies = [
+  "torch<2.10; platform_machine == 'aarch64'",
+  "torchvision<0.25; platform_machine == 'aarch64'",
+]
+conflicts = [[{ extra = "robot" }, { extra = "train" }]]
+# Every node is Linux (x86_64 desktop/PC, aarch64 Pi): resolve only for those, so uv never
+# picks a torch/torchvision build that has wheels only for other platforms.
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'", "sys_platform == 'linux' and platform_machine == 'aarch64'"]
+required-environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'", "sys_platform == 'linux' and platform_machine == 'aarch64'"]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", extra = "robot" }]
+torchvision = [{ index = "pytorch-cpu", extra = "robot" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
